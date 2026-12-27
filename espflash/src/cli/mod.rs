@@ -72,7 +72,7 @@ mod serial;
 #[derive(Debug, Args, Clone)]
 #[non_exhaustive]
 pub struct ConnectArgs {
-    /// Reset operation to perform after connecting to the target
+    /// Reset operation to perform after the command has finished
     #[arg(short = 'a', long, default_value = "hard-reset")]
     pub after: ResetAfterOperation,
     /// Baud rate at which to communicate with target device
@@ -333,7 +333,7 @@ pub struct MonitorConfigArgs {
     pub rom_elf: Option<PathBuf>,
     /// Avoids restarting the device before monitoring
     ///
-    /// Only valid when `non_interactive` is also set.
+    /// Only valid when `--non-interactive` is also set.
     #[arg(long)]
     pub no_reset: bool,
     /// The encoding of the target's serial output.
