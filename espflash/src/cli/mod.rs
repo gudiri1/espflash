@@ -21,7 +21,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use clap::{Args, ValueEnum};
+use clap::{
+    Args,
+    ValueEnum,
+    builder::{PossibleValuesParser, TypedValueParser},
+};
 use clap_complete::Shell;
 use comfy_table::{Attribute, Cell, Color, Table, modifiers, presets::UTF8_FULL};
 use config::{PortConfig, ProjectConfig};
@@ -191,7 +195,7 @@ pub struct FlashArgs {
     /// Erase specified data partitions
     ///
     /// Only valid when using the `esp-idf` format.
-    #[arg(long, value_name = "PARTS", value_enum, value_delimiter = ',')]
+    #[arg(long, value_name = "PARTS", value_parser = data_type_parser(), value_delimiter = ',')]
     pub erase_data_parts: Option<Vec<DataType>>,
 }
 
@@ -423,6 +427,25 @@ pub fn parse_bootloader(path: &Path) -> Result<Vec<u8>, Error> {
     fs::canonicalize(path)
         .and_then(fs::read)
         .map_err(|e| Error::FileOpenError(path.display().to_string(), e))
+}
+
+const DATA_TYPES: [&str; 11] = [
+    "ota",
+    "phy",
+    "nvs",
+    "coredump",
+    "nvs_keys",
+    "efuse",
+    "undefined",
+    "esphttpd",
+    "fat",
+    "spiffs",
+    "littlefs",
+];
+
+/// Parses the name of a data partition subtype into a [DataType]
+fn data_type_parser() -> impl TypedValueParser<Value = DataType> {
+    PossibleValuesParser::new(DATA_TYPES).try_map(|name| name.parse::<DataType>())
 }
 
 /// Parses a non-zero integer, in base-10 or hexadecimal format, into a [u32]
@@ -1058,7 +1081,14 @@ pub fn partitions_to_erase(
     for label in erase_parts.into_iter().flatten() {
         let part = partition_table
             .find(label.as_str())
-            .ok_or_else(|| MissingPartition::from(label))?;
+            .ok_or_else(|| MissingPartition {
+                available: partition_table
+                    .partitions()
+                    .iter()
+                    .map(Partition::name)
+                    .collect(),
+                label,
+            })?;
         parts.insert(part.offset(), part.clone());
     }
 
@@ -1621,6 +1651,12 @@ mod test {
         args: MonitorConfigArgs,
     }
 
+    #[derive(Parser)]
+    struct FlashTestParser {
+        #[clap(flatten)]
+        args: FlashArgs,
+    }
+
     #[test]
     fn test_read_monitor_elf() {
         assert_eq!(
@@ -1948,6 +1984,37 @@ mod test {
         ] {
             assert_eq!(error.code().map(|c| c.to_string()).as_deref(), Some(code));
             assert!(error.help().is_some(), "{code} has no help");
+        }
+    }
+
+    #[test]
+    fn erase_data_parts_accepts_every_data_type() {
+        let count = (0..=0xFF).filter_map(DataType::from_repr).count();
+        assert_eq!(DATA_TYPES.len(), count);
+
+        let parts = DATA_TYPES.join(",");
+        let args = FlashTestParser::try_parse_from(["flash", "--erase-data-parts", &parts])
+            .unwrap()
+            .args;
+        assert_eq!(args.erase_data_parts.unwrap().len(), count);
+
+        let error = FlashTestParser::try_parse_from(["flash", "--erase-data-parts", "bogus"])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("possible values: ota, phy, nvs"), "{error}");
+    }
+
+    #[test]
+    fn missing_partition_error_lists_the_labels() {
+        let csv = std::fs::read("tests/data/partitions.csv").unwrap();
+        let table = PartitionTable::try_from(csv).unwrap();
+        let error = partitions_to_erase(Some(&table), Some(vec!["nope".into()]), None).unwrap_err();
+
+        assert!(error.to_string().contains("`nope`"), "{error}");
+        let help = error.help().unwrap().to_string();
+        for partition in table.partitions() {
+            assert!(help.contains(&partition.name()), "{help}");
         }
     }
 

@@ -364,10 +364,10 @@ pub enum Error {
     InvalidResponse(String),
 
     /// An invalid address and/or size argument was provided
-    #[error("Invalid `address`({address}) and/or `size`({size}) argument(s)")]
+    #[error("Invalid `address` ({address:#x}) and/or `size` ({size:#x}) argument(s)")]
     #[diagnostic(
         code(espflash::erase_region::invalid_argument),
-        help("`address` ({address}) and `size` ({size}) must be multiples of 0x1000 (4096)")
+        help("`address` and `size` must be multiples of 0x1000 (4096)")
     )]
     InvalidEraseRegionArgument {
         /// Address argument
@@ -849,18 +849,14 @@ pub(crate) enum UnsupportedCommand {
 /// Missing partition error.
 #[cfg(feature = "cli")]
 #[derive(Debug, Diagnostic, Error)]
-#[error("Missing partition")]
+#[error("The partition table has no partition with the label `{label}`")]
 #[diagnostic(
     code(espflash::partition_table::missing_partition),
-    help("Partition table must contain the partition of type `{0}` to be erased")
+    help("The available labels are: {}", available.join(", "))
 )]
-pub(crate) struct MissingPartition(String);
-
-#[cfg(feature = "cli")]
-impl From<String> for MissingPartition {
-    fn from(part: String) -> Self {
-        MissingPartition(part)
-    }
+pub(crate) struct MissingPartition {
+    pub(crate) label: String,
+    pub(crate) available: Vec<String>,
 }
 
 /// Missing partition table error.
